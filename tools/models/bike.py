@@ -41,9 +41,26 @@ def P_body(v):
     b = np.maximum(-(y - (.700 + .42 * (z - .30))) * .92, a) * -1               # pale band between the two
     c = np.minimum(z - .635 - .5 * (y - .8), .9 - z)                            # pale nose flash
     e = np.where(y < .27, .27 - y, -.06)                                        # bare carbon belly
-    ins = (fair_solid(*v.T.astype(F)) < -.006) & (ax > .012); a, b, c, e = (np.where(ins, -.06, k) for k in (a, b, c, e))   # unpainted inside
+    f = fair_solid(*v.T.astype(F)); rim = np.where((ax <= .012) | (f > -.0045), .06, np.where(f < -.0075, -.06, f + .006)); a, b, c, e = (np.minimum(k, rim) for k in (a, b, c, e))   # unpainted inside, with a clean line along the rim
     return a, b, c, e
 put("fairing", mesh(fairing, (-.01, .11, -.38), (.25, 1.04, .91), .0030 * Q, 17000, True), "paint", paint=P_body)
+def rim(r=.0056, sides=8):
+    """Rubber edging round the cockpit opening: follows the cut line, so the rider looks at a clean edge."""
+    P = []; f = lambda x, y, z: fair_solid(x.astype(F), y.astype(F), np.full_like(y, z).astype(F)) + .0045
+    for z in np.linspace(.245, .549, 64):
+        y = np.linspace(.64, 1.045, 1600); w = smin(FTOP(np.full_like(y, z)), FFRO(y), .03) - .012 - .035 * np.clip((z - .40) / .14, 0, 1); g = f(w, y, z); i = np.where((g[:-1] < 0) & (g[1:] >= 0))[0][-1]; P.append((w[i], y[i], z))
+    y = np.linspace(.80, 1.045, 1600)
+    for x in np.linspace(P[-1][0], 0, 26)[1:]: g = f(np.full_like(y, x), y, .549); P.append((x, y[np.where((g[:-1] < 0) & (g[1:] >= 0))[0][-1]], .549))
+    P = np.array(P); P = np.vstack([P, P[-2::-1] * [-1, 1, 1]])
+    for _ in range(6): P[1:-1] = P[1:-1] * .5 + (P[:-2] + P[2:]) * .25                                       # soften the front corners
+    T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); n = np.array([1., 0, 0]); v, nn, t = [], [], []
+    for i in range(len(P)):
+        n = n - n.dot(T[i]) * T[i]; n /= np.linalg.norm(n); b = np.cross(T[i], n)
+        for k in range(sides): a = 2 * np.pi * k / sides; d = np.cos(a) * n + np.sin(a) * b; v.append(P[i] + d * r); nn.append(d)
+    for i in range(len(P) - 1):
+        for k in range(sides): a, b_, c, d = i * sides + k, i * sides + (k + 1) % sides, (i + 1) * sides + k, (i + 1) * sides + (k + 1) % sides; t += [(a, b_, c), (b_, d, c)]
+    return Part(np.array(v), np.array(nn), np.array(t))
+put("rim", rim(), "rubber")
 
 def wings(x, y, z):
     ax = np.abs(x); d = None

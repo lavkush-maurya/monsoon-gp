@@ -33,6 +33,8 @@ kbd { font: inherit; font-weight: 600; font-size: .86em; display: inline-grid; p
 .hud-time { font-weight: 700; font-size: clamp(20px, 2vw, 30px); padding-right: 96px; }
 .hud-side svg { width: clamp(92px, 10.5vw, 158px); margin-top: 20px; overflow: visible; }
 .hud-side path { fill: none; stroke: #f3efe6; stroke-opacity: .42; stroke-width: 13; stroke-linejoin: round; } .hud-side circle { fill: #f3efe6; stroke: #070d18; stroke-width: 6; } .hud-side circle.me { fill: var(--accent); stroke: #f3efe6; stroke-width: 7; }
+.hud .hud-speed { transition: opacity 0.3s; }
+.hud.cockpit .hud-speed { opacity: 0; }
 .hud-speed { position: absolute; right: var(--edge); bottom: var(--edge); width: clamp(210px, 21vw, 320px); text-align: right; }
 .hud-speed b { font-weight: 900; font-style: italic; font-stretch: 108%; font-size: clamp(74px, 9.6vw, 148px); line-height: .78; letter-spacing: -.02em; }
 .hud-speed p:first-child span { font-weight: 600; font-size: clamp(14px, 1.2vw, 18px); margin-left: .6em; }

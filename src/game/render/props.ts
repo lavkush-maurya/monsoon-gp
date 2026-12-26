@@ -1,9 +1,11 @@
 import * as THREE from "three/webgpu";
-import { attribute, cameraPosition, color, float, floor, fract, hash, instanceIndex, instancedBufferAttribute, mix, normalWorld, positionGeometry, positionLocal, positionWorld, sin, smoothstep, step, texture, uniform, uv, vec2, vec3 } from "three/tsl";
+import { attribute, cameraPosition, color, float, floor, fract, hash, instanceIndex, instancedBufferAttribute, mix, normalWorld, positionGeometry, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3 } from "three/tsl";
 import { PALETTE } from "../config";
+import { buildCrowd, ROWS } from "./crowd";
+import type { Detail } from "./detail";
 import { place, sampleAt, WALL, ZONES, type Track } from "../sim/track";
 import { Geo, inZone, rng, skyAt } from "./geo";
-import { groundMap, trackLit, U, type Maps } from "./shading";
+import { groundMap, trackLit, type Maps } from "./shading";
 import { scatter } from "./world";
 type N1 = THREE.Node<"float">; type N3 = THREE.Node<"vec3">;
 const f1 = (x: unknown) => x as unknown as N1, f3 = (x: unknown) => x as unknown as N3;
@@ -56,23 +58,18 @@ export function buildBridge(t: Track, maps: Maps, conc: THREE.Material) {
   g.add(wire.mesh(trackLit({ color: f3(vec3(0.55, 0.54, 0.52)), rough: f1(float(0.4)), metal: f1(float(0.3)) }))); const lm = new THREE.MeshBasicNodeMaterial(); lm.colorNode = color("#9fc4ff").mul(4.5); g.add(led.mesh(lm)); void maps; return g;
 }
 
-export function buildStart(t: Track, maps: Maps, sheet: THREE.Texture, conc: THREE.Material) {
-  const g = new THREE.Group(), [a, b] = ZONES.stand, r = rng(4), S = new Geo(t), rows = 15, prof = (): [number, number][] => { const p: [number, number][] = [[11.2, 0], [11.2, 1.5]]; for (let i = 0; i < rows; i++) { p.push([12.0 + i * 0.86, 1.5 + i * 0.44], [12.0 + i * 0.86, 1.94 + i * 0.44]); } p.push([12.0 + rows * 0.86, 1.94 + (rows - 1) * 0.44], [12.4 + rows * 0.86, 0]); return p; };
+export function buildStart(t: Track, maps: Maps, sheet: THREE.Texture, conc: THREE.Material, detail: Detail) {
+  const g = new THREE.Group(), [a, b] = ZONES.stand, S = new Geo(t), rows = ROWS, prof = (): [number, number][] => { const p: [number, number][] = [[11.2, 0], [11.2, 1.5]]; for (let i = 0; i < rows; i++) { p.push([12.0 + i * 0.86, 1.5 + i * 0.44], [12.0 + i * 0.86, 1.94 + i * 0.44]); } p.push([12.0 + rows * 0.86, 1.94 + (rows - 1) * 0.44], [12.4 + rows * 0.86, 0]); return p; };
   S.sweep(prof, a, b, 12, { hard: true }); for (let s = a; s <= b; s += 24) { S.box(s, 25.4, 6.5, 0.7, 13, 0.9); S.box(s, 19.4, 12.6, 14.4, 0.45, 0.6, { roll: 0.10 }); } g.add(S.mesh(conc));
   const roof = new Geo(t); roof.sweep(() => [[11.6, 13.7], [26.4, 12.2]], a - 2, b + 2, 12); roof.sweep(() => [[26.4, 12.32], [11.6, 13.82]], a - 2, b + 2, 12); g.add(roof.mesh(trackLit({ color: f3(vec3(0.09, 0.095, 0.105)), rough: f1(float(0.4)), metal: f1(float(0.5)) }, { side: THREE.DoubleSide })));
   const rl = new Geo(t); for (let s = a + 4; s < b; s += 12) { rl.box(s, 14.6, 13.25, 0.3, 0.08, 6); } const rm = new THREE.MeshBasicNodeMaterial(); rm.colorNode = color("#ffe2bd").mul(11); g.add(rl.mesh(rm));
-  // The crowd: seated figures, each with a coat, a bob of its own and the odd camera flash
-  const n = 2500, body = new THREE.CapsuleGeometry(0.19, 0.42, 3, 7).translate(0, 0.42, 0), hd = new THREE.SphereGeometry(0.115, 7, 6).translate(0, 0.92, 0.02), G = merge([body, hd]), items = [] as { m: THREE.Matrix4; li: number; sky: number }[], q = new THREE.Quaternion(); for (let i = 0; i < n; i++) { const row = Math.floor(r() * rows), s = a + 3 + r() * (b - a - 6); if (Math.abs(((s - a) % 24) - 12) > 11.3) continue; const p = place(t, s, 12.45 + row * 0.86, 1.94 + row * 0.44 - 0.02), f = sampleAt(t, s); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.tx, f.tz) - Math.PI / 2); items.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(1, 0.92 + r() * 0.2, 1)), li: t.lampAt(s), sky: 0.7 }); }
-  const id = float(instanceIndex), h1 = hash(id.add(31)), h2 = hash(id.mul(3).add(97)), skin = step(0.78, positionGeometry.y), coat = mix(mix(color("#c2321a"), color("#e8dfcc"), step(0.34, h1)), mix(color("#1c2733"), color("#24508c"), h2), step(0.62, h1)), base = mix(coat, mix(color("#7a4a30"), color("#c99a78"), h2), skin).mul(mix(float(0.35), float(1), h2)), beat = floor(U.time.mul(5).add(h1.mul(40))), flash = step(0.9988, hash(beat.mul(17).add(id.mul(7)))).mul(skin).mul(90);
-  const cm = trackLit({ color: f3(base.mul(0.8)), rough: f1(float(0.85)), emissive: f3(vec3(0.9, 0.95, 1).mul(flash).add(f3(base).mul(0.16))) }); cm.positionNode = f3(positionLocal.add(vec3(0, sin(U.time.mul(h2.mul(5).add(3)).add(h1.mul(30))).max(0).mul(0.09), 0))); g.add(scatter(G, cm, items));
+  g.add(buildCrowd(t, detail));
   // Start gantry with screens and five lights
   const Y = new Geo(t); for (const e of [1, -1]) { Y.box(2, e * 9.3, 4.2, 0.55, 8.6, 0.55); Y.box(2.9, e * 9.3, 4.2, 0.3, 8.6, 0.3); } Y.box(2, 0, 7.55, 19.2, 0.32, 0.7); Y.box(2, 0, 9.35, 19.2, 0.32, 0.7); g.add(Y.mesh(trackLit({ color: f3(vec3(0.05, 0.053, 0.06)), rough: f1(float(0.4)), metal: f1(float(0.6)) })));
   const scr = new THREE.MeshBasicNodeMaterial(), px = fract(uv().mul(vec2(2048, 2048)).div(5.2)), dots = smoothstep(0.5, 0.2, px.sub(0.5).length()).mul(0.55).add(0.45); scr.colorNode = f3(texture(sheet, uv()).rgb).mul(dots).mul(1.5); const C = new Geo(t); C.card(1.62, 0, 8.45, 15.4, 1.5, 0, cellUV(0)); C.card(2.4, 0, 8.45, 15.4, 1.5, Math.PI, cellUV(0)); g.add(C.mesh(scr));
   const L = new Geo(t), lm = new THREE.MeshBasicNodeMaterial(), slot = floor(attribute<"vec3">("color", "vec3").x.mul(10).add(0.5)); lm.colorNode = mix(f3(color("#170303")), f3(color("#ff1c08")).mul(26), step(slot.add(0.5), lights).mul(step(lights, 5.5))); for (let i = 0; i < 5; i++) for (const h of [6.95, 6.45]) L.box(1.7, 2.2 - i * 1.1, h, 0.42, 0.42, 0.16, { color: [i / 10, 0, 0] }); g.add(L.mesh(lm)); const bk = new Geo(t); bk.box(1.85, 0, 6.7, 5.9, 1.25, 0.12); g.add(bk.mesh(trackLit({ color: f3(vec3(0.012, 0.012, 0.013)), rough: f1(float(0.6)) })));
   void maps; return g;
 }
-const merge = (gs: THREE.BufferGeometry[]) => { const p: number[] = [], n: number[] = [], i: number[] = []; for (const g of gs) { const o = p.length / 3; p.push(...(g.attributes.position.array as Float32Array)); n.push(...(g.attributes.normal.array as Float32Array)); i.push(...Array.from(g.index!.array).map((k) => k + o)); } const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.setIndex(i); return g; };
-
 /** Boards behind the rail, arrows round the tight corners, braking markers and reflector posts. */
 export function buildSigns(t: Track, sheet: THREE.Texture) {
   const g = new THREE.Group(), r = rng(12), P = new Geo(t), LED = new Geo(t), tex = f3(texture(sheet, uv()).rgb); const free = (s: number) => !inZone(t, s, "tunnel", 14) && !inZone(t, s, "bridge", 16);

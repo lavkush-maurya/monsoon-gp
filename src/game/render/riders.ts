@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RIDERS } from "../config";
 import { FILES } from "../store";
 import { bikeMaterials, riderMaterials } from "./materials";
+import { U } from "./shading";
 
 type Rig = { bones: string[]; parent: (number | null)[]; head: Record<string, number[]>; SH: number[]; EL: number[]; WR: number[]; HA: number[]; HI: number[]; KN: number[]; AN: number[]; pelvis: number[]; neck: number[] };
 export type Pose = { lean: number; lift: number; steer: number; tuck: number; brake: number; susF: number; susR: number; spin: number; look: number; bob: number };
@@ -64,7 +65,7 @@ export class Riders {
     for (const p of parts(b0.scene)) { const x = new THREE.Mesh(p.geo, hm[p.mat]); x.receiveShadow = true; x.matrixAutoUpdate = false; x.frustumCulled = false; if (p.mat === "glass") x.renderOrder = 6; this.hero.push({ mesh: x, node: p.node }); this.group.add(x); }
     for (let i = 0; i < 8; i++) { const b = new Body(this.rig); this.bodies.push(b); this.group.add(b.root); b.root.matrixAutoUpdate = false; this.m.push({}); this.world.push(new THREE.Matrix4()); }
     const wear = (s: THREE.Object3D, i: number, lib: Record<string, THREE.Material>) => parts(s).map((p) => { const b = this.bodies[i], x = new THREE.SkinnedMesh(p.geo.clone(), lib[p.mat]); x.receiveShadow = true; x.frustumCulled = false; b.root.add(x); x.bind(b.skeleton, new THREE.Matrix4()); return x; });
-    const suit = (i: number) => { const q = RIDERS[i]; return riderMaterials({ base: q.suit, primary: q.primary, dark: "#121317", lid: q.lid }, { sky: this.sky, decal, no: i }).lib; };
+    const suit = (i: number) => { const q = RIDERS[i]; return riderMaterials({ base: q.suit, primary: q.primary, dark: "#121317", lid: q.lid }, { sky: this.sky, decal, no: i, own: i === 0 }).lib; };
     this.own = wear(r0.scene, 0, suit(0)); const libs = RIDERS.map((_, i) => (i ? suit(i) : {})); for (let i = 0; i < 8; i++) { this.skin.near.push(i ? wear(r1.scene, i, libs[i]) : []); this.skin.far.push(i ? wear(r2.scene, i, libs[i]) : []); }
     for (const [pack, src] of [[this.near, b1.scene], [this.far, b2.scene]] as const) { const lib = bikeMaterials(null, { decal, sky: this.sky, rid: pack.rid }).lib; for (const p of parts(src)) { const x = new THREE.InstancedMesh(p.geo, lib[p.mat], 7); x.instanceMatrix.setUsage(THREE.DynamicDrawUsage); x.receiveShadow = true; x.frustumCulled = false; if (p.mat === "glass") x.renderOrder = 5; this.group.add(x); pack.mounts.push({ mesh: x, node: p.node }); } }
     // Shadow stand-ins live on their own layer, so they cost nothing in the picture itself
@@ -73,7 +74,7 @@ export class Riders {
   }
   private own: THREE.SkinnedMesh[] = []; private E = new THREE.Euler();
   /** Hide the player's helmet when looking out of it. */
-  helmet(on: boolean) { for (const x of this.own) if ((x.material as THREE.Material).userData.lid) x.visible = on; }
+  helmet(on: boolean) { U.inside.value = on ? 0 : 1; for (const x of this.own) if ((x.material as THREE.Material).userData.lid) x.visible = on; }
   /** Place rider i. `road` puts the contact patch on the tarmac; the pose leans everything above it. */
   set(i: number, road: THREE.Matrix4, p: Pose) {
     const M = this.m[i], T = (x: number, y: number, z: number) => new THREE.Matrix4().makeTranslation(x, y, z), R = (x: number, y: number, z: number) => new THREE.Matrix4().makeRotationFromEuler(this.E.set(x, y, z, "XYZ")), at = (n: string) => T(this.nodes[n].x, this.nodes[n].y, this.nodes[n].z);

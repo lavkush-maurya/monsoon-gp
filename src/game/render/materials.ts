@@ -18,7 +18,7 @@ const weave = () => {
   return smoothstep(-0.12, 0.12, a.sub(b));
 };
 
-export type Extra = { decal?: THREE.Texture | null; no?: number; sky?: { value: number }; rid?: THREE.InstancedBufferAttribute };
+export type Extra = { decal?: THREE.Texture | null; no?: number; sky?: { value: number }; rid?: THREE.InstancedBufferAttribute; own?: boolean };
 type N2 = THREE.Node<"vec2">; type N3 = THREE.Node<"vec3">;
 /** One cell of the decal sheet, laid over local coordinates that run 0 to 1. Numbers fill the top half, words the bottom. */
 const stamp = (t: THREE.Texture, q: N2, cell: { x: Num; y: number; w: number; h: number }) => {
@@ -123,6 +123,8 @@ export function riderMaterials(l: SuitColors, o: Extra = {}) {
   }
   leather.colorNode = c.mul(seam(x).mul(0.45).add(0.55)).mul(seam(y).mul(0.5).add(0.5)).mul(grain.mul(0.14).add(0.86));
   leather.roughnessNode = mix(mix(float(0.42), float(0.72), cut(y)), float(0.3), cut(w)).add(grain.mul(0.08));
+  // Seen from inside the helmet, your own collar and shoulders would block the view: only forearms, hands and legs stay
+  if (o.own) { const g = positionGeometry, chest = step(1.065, g.y).max(step(g.z, 0.105).mul(step(0.80, g.y)).mul(step(g.x.abs(), 0.345))); leather.maskNode = chest.mul(U.inside).lessThan(0.5); }
   const flag = attribute<"vec4">("color", "vec4").x, isLid = step(0.25, flag).mul(step(flag, 0.75)) as unknown as Num, isVis = step(0.75, flag) as unknown as Num;
   const lid = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 }); lid.aoNode = ao;
   let h = mix(lidC, primary, cut(x)); h = mix(h, color("#0b0c0e"), cut(y)); h = mix(h, primary, cut(z)); lid.colorNode = h;

@@ -9,7 +9,7 @@ import { FILES } from "../store";
 export const CANDELA = 940, CONE = 1.16, LAMP = [1.0, 0.56, 0.25] as const, TUBE = [1.0, 0.50, 0.20] as const;
 /** Live values shared by every material. */
 export const U = {
-  lamp: uniform(0), time: uniform(0), tunnel: uniform(0), beam: uniform(1), wet: uniform(1), sky: uniform(1), speed: uniform(0),
+  lamp: uniform(0), time: uniform(0), tunnel: uniform(0), beam: uniform(1), wet: uniform(1), sky: uniform(1), speed: uniform(0), cheer: uniform(0.3), inside: uniform(0),
 };
 export type Maps = Record<"tarmac" | "ground" | "concrete" | "noise" | "water", THREE.Texture>;
 

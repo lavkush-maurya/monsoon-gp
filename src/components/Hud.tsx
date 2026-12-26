@@ -5,7 +5,7 @@ import type { Outline } from "@/game/ui/outline";
 
 const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 export default function Hud({ map }: { map: Outline }) {
-  const root = useRef<HTMLDivElement>(null), phase = useGame((s) => s.phase), paused = useGame((s) => s.paused), muted = useGame((s) => s.muted), touch = useGame((s) => s.touch), on = phase === "lights" || phase === "racing";
+  const root = useRef<HTMLDivElement>(null), phase = useGame((s) => s.phase), paused = useGame((s) => s.paused), muted = useGame((s) => s.muted), touch = useGame((s) => s.touch), cockpit = useGame((s) => s.camera) === 2 && !touch, on = phase === "lights" || phase === "racing";
   useEffect(() => {
     const el = root.current!, $ = (n: string) => el.querySelector<HTMLElement>(`[data-h="${n}"]`)!, a = { speed: $("speed"), gear: $("gear"), rev: $("rev"), boost: $("boost"), place: $("place"), lap: $("lap"), time: $("time"), msg: $("msg"), sub: $("sub"), box: $("box"), lights: $("lights") }, dots = [...el.querySelectorAll<SVGCircleElement>("circle[data-dot]")].sort((x, y) => Number(x.dataset.dot) - Number(y.dataset.dot)), bulbs = [...a.lights.children] as HTMLElement[]; let id = -1, last: Partial<HudFrame> = {};
     const text = (n: HTMLElement, t: string) => { if (n.textContent !== t) n.textContent = t; };
@@ -19,7 +19,7 @@ export default function Hud({ map }: { map: Outline }) {
     return () => { hud.draw = null; };
   }, [map]);
   return (
-    <div ref={root} className={`hud ${on && !paused ? "on" : ""} ${touch ? "touch" : ""}`}>
+    <div ref={root} className={`hud ${on && !paused ? "on" : ""} ${touch ? "touch" : ""} ${cockpit ? "cockpit" : ""}`}>
       <div className="hud-place"><p><b data-h="place">6</b><span>/8</span></p><p className="hud-lap">Lap <span data-h="lap">1/2</span></p></div>
       <div className="hud-side"><p className="hud-time" data-h="time">0:00.00</p><svg viewBox={`0 0 ${map.w} ${map.h}`} aria-hidden="true"><path d={map.d} />{[1, 2, 3, 4, 5, 6, 7, 0].map((i) => <circle key={i} data-dot={i} r={i ? 15 : 27} className={i ? "" : "me"} />)}</svg></div>
       <div className="hud-speed"><p><b data-h="speed">0</b><span>km/h</span></p><div className="hud-rev"><i data-h="rev" /></div><div className="hud-row"><p className="hud-gear" data-h="gear">N</p><div className="hud-boost"><span>Boost</span><div><i data-h="boost" /></div></div></div></div>
