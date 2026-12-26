@@ -1,20 +1,16 @@
 import { CatmullRomCurve3, Vector3 } from "three";
+import { MAPS, type MapInfo, type Zones } from "../maps";
+import { layPatches, type Patch } from "./patches";
 
-/** Everything in the world is placed from this one closed curve: x is left, y is up, z is forward at the start line. */
-const P: [number, number, number][] = [
-  [0, 2, 0], [0, 2, 260], [0, 3, 520], [8, 6, 740], [70, 11, 890], [190, 18, 950], [310, 25, 900], [360, 31, 790], [430, 37, 700], [545, 42, 700], [640, 45, 640], [655, 45, 540],
-  [590, 42, 470], [470, 37, 440], [405, 32, 360], [430, 26, 250], [480, 20, 130], [450, 14, 20], [350, 9, -60], [290, 6, -160], [200, 4, -255], [80, 2.5, -265], [8, 2, -170],
-];
 export const ROAD = 6, WALL = 7.6;
-/** Stretches with their own scenery, in metres from the start line. */
-export const ZONES = { tunnel: [835, 1085], bridge: [2185, 2395], stand: [-150, 215], sea: [-260, 760] } as const;
 
 export type Sample = { x: number; y: number; z: number; tx: number; ty: number; tz: number; k: number; bank: number };
-export type Track = { length: number; step: number; n: number; samples: Sample[]; lamps: Lamp[]; lampAt: (s: number) => number };
+export type Track = { map: MapInfo; zones: Zones; length: number; step: number; n: number; samples: Sample[]; lamps: Lamp[]; lampAt: (s: number) => number; patches: Patch[] };
 export type Lamp = { s: number; x: number; y: number; z: number; power: number; tunnel: boolean };
 
-export function buildTrack(step = 1): Track {
-  const curve = new CatmullRomCurve3(P.map((p) => new Vector3(...p)), true, "centripetal");
+/** Everything in the world is placed from one closed curve per map: x is left, y is up, z is forward at the start line. */
+export function buildTrack(step = 1, map: MapInfo = MAPS.harbour): Track {
+  const curve = new CatmullRomCurve3(map.points.map((p) => new Vector3(...p)), true, "centripetal");
   curve.arcLengthDivisions = 8000; curve.updateArcLengths();
   const length = curve.getLength(), n = Math.round(length / step), ds = length / n, pts: Vector3[] = [];
   for (let i = 0; i < n; i++) pts.push(curve.getPointAt(i / n));
@@ -26,14 +22,12 @@ export function buildTrack(step = 1): Track {
   const smooth = (src: number[], r: number) => src.map((_, i) => { let t = 0; for (let j = -r; j <= r; j++) t += src[(i + j + n) % n]; return t / (2 * r + 1); });
   const ks = smooth(raw, 8), bs = smooth(ks, 22).map((k) => Math.max(-0.085, Math.min(0.085, k * 7)));
   const samples = pts.map((p, i) => { const t = at(i + 1).clone().sub(at(i - 1)).normalize(); return { x: p.x, y: p.y, z: p.z, tx: t.x, ty: t.y, tz: t.z, k: ks[i], bank: bs[i] }; });
-  const track = { length, step: ds, n, samples, lamps: [] as Lamp[], lampAt: (() => 0) as (s: number) => number };
+  const zones = map.zones, dry = (s: number) => !!zones.tunnel && s > zones.tunnel[0] - 12 && s < zones.tunnel[1] + 12, id = map.points.length * 31 + Math.round(length);
+  const track: Track = { map, zones, length, step: ds, n, samples, lamps: [], lampAt: () => 0, patches: layPatches(length, id, dry) };
 
-  // Lamps: wide gaps outside so light comes in pools, close together in the tunnel so it strobes
-  const [t0, t1] = ZONES.tunnel, add = (s: number, d: number, h: number, power: number, tunnel: boolean) => { const p = place(track, s, d, h); track.lamps.push({ s, ...p, power, tunnel }); };
-  const outA = Math.round(t0 / 28), outB = Math.round((length - t1) / 28);
-  for (let i = 0; i < outA; i++) add((i + 0.5) * (t0 / outA), -5.0, 7.6, 1, false);
-  const inn = Math.round((t1 - t0) / 13); for (let i = 0; i < inn; i++) add(t0 + (i + 0.5) * ((t1 - t0) / inn), 0, 6.35, 0.36, true);
-  for (let i = 0; i < outB; i++) add(t1 + (i + 0.5) * ((length - t1) / outB), -5.0, 7.6, 1, false);
+  // Lamps: wide gaps outside so light comes in pools, close together in a tunnel so it strobes
+  const { every, power } = map.lamps, side = -5.0, add = (s: number, d: number, h: number, power: number, tunnel: boolean) => { const p = place(track, s, d, h); track.lamps.push({ s, ...p, power, tunnel }); }, row = (from: number, to: number) => { const m = Math.max(1, Math.round((to - from) / every)); for (let i = 0; i < m; i++) add(from + (i + 0.5) * ((to - from) / m), side, 7.6, power, false); };
+  if (zones.tunnel) { const [t0, t1] = zones.tunnel, m = Math.round((t1 - t0) / 13); row(0, t0); for (let i = 0; i < m; i++) add(t0 + (i + 0.5) * ((t1 - t0) / m), 0, 6.35, 0.36, true); row(t1, length); } else row(0, length);
   const S = track.lamps.map((l) => l.s), m = S.length;
   track.lampAt = (s) => {
     s = wrap(track, s); if (s < S[0]) return (s - (S[m - 1] - length)) / (S[0] - S[m - 1] + length) - 1;

@@ -1,0 +1,94 @@
+import * as THREE from "three/webgpu";
+import { abs, attribute, cameraPosition, cross, dot, float, floor, fract, fwidth, hash, max, min, mix, normalWorld, positionWorld, reflect, sin, smoothstep, step, texture, uv, vec2, vec3 } from "three/tsl";
+import { rng } from "./geo";
+import { Kit, rgb, type Paint } from "./kit";
+import { STILL } from "./lights";
+import { SHOP_CELLS } from "./signs";
+import { trackLit, U, type Maps } from "./shading";
+type N1 = THREE.Node<"float">; type N2 = THREE.Node<"vec2">; type N3 = THREE.Node<"vec3">;
+
+export type WallStyle = "plaster" | "flats" | "glass" | "shop" | "stone" | "wood";
+/** Window bays of each kind of wall: bay width and storey height in metres. */
+const BAY: Record<WallStyle, [number, number]> = { plaster: [3.1, 3.2], flats: [3.3, 3.15], glass: [1.7, 3.5], shop: [4.4, 4.2], stone: [3.0, 3.0], wood: [2.7, 2.9] };
+const h1 = (x: N1 | unknown) => hash(x as N1) as unknown as N1;
+
+/** Colour of a sharp sky reflection, straight from the shared sky numbers: cheap, and right in any weather. */
+const skyIn = (R: N3) => { const up = R.y, c = mix(U.low, mix(U.mid, U.zenith, smoothstep(0.25, 0.9, up)), smoothstep(0.02, 0.3, up)), sun = dot(R, U.sun).max(0); return mix(vec3(0.02).add(U.fill.mul(0.16)), c.add(U.sunlight.mul(sun.pow(260).mul(0.9).add(sun.pow(14).mul(0.03)))), smoothstep(-0.12, 0.10, up)) as unknown as N3; };
+
+/**
+ * One wall material per style. Windows are worked out from metres along and up the wall, each with a frame, a sill,
+ * a curtain or a blind, a reflection of the sky, and a real room behind the glass that shifts as you pass.
+ */
+function wallMaterial(style: WallStyle, maps: Maps, boards: THREE.Texture | null, lights: number) {
+  const q = uv(), dim = attribute<"vec2">("dim", "vec2"), wall = attribute<"vec4">("wall", "vec4"), seed = wall.w, P = positionWorld, N = normalWorld, [bw, bh] = BAY[style];
+  const nx = max(floor(dim.x.div(bw).add(0.35)), 1), ny = max(floor(dim.y.div(bh).add(0.35)), 1), cw = dim.x.div(nx), ch = dim.y.div(ny), g = vec2(q.x.div(cw), q.y.div(ch)), id = floor(g), f = fract(g), key = id.x.mul(37).add(id.y.mul(131)).add(seed.mul(9110)), r1 = h1(key.add(500)), r2 = h1(key.add(7700)), r3 = h1(key.add(15100)), rB = h1(seed.mul(99990));
+  const m = vec2(f.x.mul(cw), f.y.mul(ch)), aa = fwidth(q.x).add(fwidth(q.y)).mul(0.6).max(0.004), n = texture(maps.noise, vec2(q.x.mul(0.21).add(seed.mul(17)), q.y.mul(0.045))), n2 = texture(maps.noise, q.mul(0.31).add(seed.mul(9)));
+  // Where the glass is, in metres inside the bay
+  const box = { plaster: [0.5, 0.78, 0.95, 2.25], flats: [0.22, 1.35, 0.35, 2.55], glass: [0.5, 0.80, 0.55, 3.45], shop: [0.5, 2.02, 0.0, 2.95], stone: [0.5, 0.52, 0.95, 2.1], wood: [0.5, 0.62, 0.9, 2.15] }[style] as [number, number, number, number];
+  const cx = style === "flats" ? cw.mul(mix(float(0.42), float(0.58), step(0.5, rB))) : cw.mul(box[0]), half = min(float(box[1]), cw.mul(0.46)), dx = half.sub(abs(m.x.sub(cx))), dy = min(m.y.sub(box[2]), float(box[3]).sub(m.y)), inside = min(dx, dy), frame = style === "glass" ? 0.045 : style === "shop" ? 0.09 : 0.065;
+  const hole = smoothstep(aa.negate(), aa, inside), pane = smoothstep(aa.negate(), aa, inside.sub(frame)), mull = style === "shop" ? smoothstep(0.05, 0.03, abs(m.x.sub(cx)).sub(0.68).abs()) : smoothstep(0.035, 0.02, abs(m.x.sub(cx))), glass = pane.mul(mull.mul(style === "glass" ? 0 : 1).oneMinus()) as unknown as N1;
+  // The room behind: a box one bay wide, found by following the line of sight to its walls
+  const T = cross(vec3(0, 1, 0), N).normalize(), V = P.sub(cameraPosition).normalize(), v = vec3(dot(V, T), V.y, dot(V, N).negate().max(0.05)), D = style === "shop" ? 5.2 : style === "glass" ? 7 : 4.2, w3 = style === "glass" ? cw.mul(3) : cw, px = style === "glass" ? fract(g.x.div(3)).mul(w3) : m.x, sx = v.x.abs().max(0.001), sy = v.y.abs().max(0.001);
+  const tx = step(0, v.x).mul(w3).sub(px).mul(v.x.sign()).div(sx), ty = step(0, v.y).mul(ch).sub(m.y).mul(v.y.sign()).div(sy), tz = float(D).div(v.z), t = min(min(tx, ty), tz), hit = vec3(px, m.y, 0).add(v.mul(t)), deep = hit.z.div(D), backW = step(tz, min(tx, ty).add(0.001)), floorW = step(ty, min(tx, tz).add(0.001)), sideW = backW.add(floorW).min(1).oneMinus();
+  const room = style === "glass" ? h1(floor(g.x.div(3)).mul(37).add(id.y.mul(131)).add(seed.mul(9110)).add(900)) : r2, paint = mix(mix(vec3(0.62, 0.50, 0.34), vec3(0.25, 0.52, 0.50), step(0.42, room)), mix(vec3(0.66, 0.40, 0.36), vec3(0.60, 0.60, 0.52), step(0.86, room)), step(0.66, room));
+  const shelf = style === "shop" ? h1(floor(hit.x.add(hit.z).mul(4.2)).mul(31).add(floor(hit.y.mul(3.1)).mul(77)).add(seed.mul(501)).add(id.x.mul(19)).add(60)) : float(0), goods = mix(vec3(0.75, 0.22, 0.10), mix(vec3(0.85, 0.62, 0.12), mix(vec3(0.12, 0.42, 0.62), vec3(0.78, 0.76, 0.70), step(0.75, shelf)), step(0.5, shelf)), step(0.25, shelf)), rack = step(0.12, fract(hit.y.mul(3.1))).mul(step(hit.y, 2.35)).mul(step(0.3, hit.y));
+  const picture = backW.mul(step(abs(hit.x.sub(w3.mul(fract(room.mul(7.3)).mul(0.4).add(0.3)))), 0.42)).mul(step(abs(hit.y.sub(1.75)), 0.33)), sofa = backW.mul(step(abs(hit.x.sub(w3.mul(0.5))), 0.85)).mul(step(hit.y, 0.85));
+  let inner = mix(mix(paint, vec3(0.30, 0.22, 0.15), floorW.mul(step(hit.y, 0.5))), vec3(0.72), floorW.mul(step(1, hit.y))) as unknown as N3; inner = (style === "shop" ? mix(inner, goods, backW.add(sideW).min(1).mul(rack)) : mix(mix(inner, vec3(0.10, 0.16, 0.24), picture), vec3(0.30, 0.10, 0.08), sofa)) as unknown as N3;
+  const lamp = smoothstep(2.6, 0.1, vec2(hit.x.sub(w3.mul(0.5)), hit.z.sub(D * 0.45)).length()).mul(0.9).add(0.35), glowC = mix(vec3(1.0, 0.70, 0.38), mix(vec3(1.0, 0.88, 0.68), vec3(0.72, 0.86, 1.0), step(0.72, r3)), step(0.4, r3)), share = style === "shop" ? 0.12 : 1 - lights, die = style === "glass" ? h1(floor(g.x.div(3)).mul(71).add(id.y.mul(29)).add(seed.mul(777)).add(40)) : r1, on = step(share, die);
+  const fold = sin(f.x.mul(cw).mul(34).add(r2.mul(9))).mul(0.16).add(0.84), drawn = style === "shop" || style === "glass" ? float(0) : step(r3, 0.62).mul(smoothstep(0, 0.03, abs(m.x.sub(cx)).sub(half.mul(mix(float(0.1), float(0.72), r2))))), cloth = mix(vec3(0.52, 0.16, 0.12), mix(vec3(0.70, 0.62, 0.48), vec3(0.16, 0.34, 0.40), step(0.66, r2)), step(0.33, r2)).mul(fold), blind = style === "glass" ? step(ch.mul(mix(float(1.1), float(0.45), r2.mul(step(0.55, r3)))), m.y) : float(0);
+  const lit = on.mul(U.night), inR = mix(mix(inner.mul(lamp).mul(deep.mul(0.45).oneMinus()), cloth.mul(0.7), drawn), vec3(0.55, 0.52, 0.46), blind.mul(0.8)), closed = style === "shop" ? step(0.86, r2) : float(0);
+  const R = reflect(V, N) as unknown as N3, F = dot(V, N).negate().max(0).oneMinus().pow(5).mul(0.9).add(style === "glass" ? 0.26 : 0.07), behind = inR.mul(glowC).mul(lit.mul(style === "shop" ? 3.4 : 2.3).add(U.night.oneMinus().mul(0.10)).add(0.012)), pic = behind.add(skyIn(R).mul(F).mul(style === "glass" ? 1.0 : 0.85));
+  // The wall itself: worn paint, rain streaks under the sills, dirt near the street
+  const streak = smoothstep(0.42, 0.75, n.x).mul(smoothstep(0, 1.6, float(box[2]).sub(m.y).add(1.2).max(0))), low = smoothstep(1.5, 0, q.y), base = wall.xyz; let c = base.mul(n2.x.mul(0.30).add(0.80)).mul(streak.mul(0.38).oneMinus()).mul(low.mul(0.38).mul(n2.y.add(0.4)).oneMinus()) as unknown as N3, rough = float(0.72) as unknown as N1;
+  if (style === "stone") { const row = floor(q.y.div(0.34)), bx = q.x.div(0.62).add(row.mul(0.5)), e = min(fract(bx).mul(0.62), min(fract(bx).oneMinus().mul(0.62), min(fract(q.y.div(0.34)).mul(0.34), fract(q.y.div(0.34)).oneMinus().mul(0.34)))), k = h1(floor(bx).mul(17).add(row.mul(43)).add(seed.mul(70))); c = c.mul(k.mul(0.55).add(0.66)).mul(smoothstep(0.0, 0.035, e).mul(0.55).add(0.45)) as unknown as N3; }
+  if (style === "wood") { const b = fract(q.y.div(0.19)), k = h1(floor(q.y.div(0.19)).mul(29).add(seed.mul(70))); c = c.mul(k.mul(0.3).add(0.78)).mul(smoothstep(0, 0.12, b).mul(0.5).add(0.5)).mul(texture(maps.noise, vec2(q.x.mul(0.12), q.y.mul(1.9))).y.mul(0.5).add(0.72)) as unknown as N3; }
+  const trim = style === "glass" ? vec3(0.10, 0.11, 0.125) : style === "shop" ? vec3(0.06, 0.065, 0.075) : mix(vec3(0.62, 0.59, 0.52), mix(vec3(0.07, 0.17, 0.17), vec3(0.17, 0.08, 0.05), step(0.7, rB)), step(0.35, rB)), sill = smoothstep(aa.negate(), aa, float(0.09).sub(abs(m.y.sub(float(box[2]).sub(0.05))))).mul(smoothstep(aa.negate(), aa, half.add(0.14).sub(abs(m.x.sub(cx)))));
+  if (style !== "glass" && style !== "shop") { c = mix(c, base.mul(0.55).add(0.18), sill) as unknown as N3; const line = smoothstep(0.10, 0.07, abs(m.y.sub(0.05))); c = c.mul(line.mul(0.28).oneMinus()) as unknown as N3; if (style === "plaster") { const sh = smoothstep(aa.negate(), aa, min(half.mul(0.92).sub(abs(abs(m.x.sub(cx)).sub(half.mul(1.98)))), dy)), open = step(0.32, r2); c = mix(c, trim.mul(sin(m.y.mul(62)).mul(0.22).add(0.78)), sh.mul(open)) as unknown as N3; } }
+  if (style === "glass") c = mix(c, vec3(0.05, 0.055, 0.065), 0.55) as unknown as N3;
+  // A deep reveal: the top and one side of every opening fall into shadow
+  const shadeIn = smoothstep(0.55, 0.0, float(box[3]).sub(m.y)).mul(0.6).add(smoothstep(0.35, 0, m.x.sub(cx.sub(half))).mul(0.3)).clamp(0, 0.75);
+  let col = mix(mix(c, trim, hole), vec3(0.012, 0.015, 0.018), glass) as unknown as N3, em = pic.mul(glass).mul(shadeIn.mul(0.5).oneMinus()) as unknown as N3; rough = mix(rough, float(0.52), glass) as unknown as N1;
+  if (style === "shop") { // Steel shutters on the closed ones, and a painted board over every door
+    const steel = mix(vec3(0.30, 0.31, 0.32), base.mul(0.7), 0.35).mul(sin(m.y.mul(70)).mul(0.25).add(0.75)); col = mix(col, steel, hole.mul(closed)) as unknown as N3; em = em.mul(closed.oneMinus()) as unknown as N3;
+    if (boards) { const inB = smoothstep(aa.negate(), aa, min(float(2.05).min(cw.mul(0.47)).sub(abs(m.x.sub(cx))), min(m.y.sub(3.08), float(4.02).sub(m.y)))), k = floor(r3.mul(SHOP_CELLS)), at = vec2(m.x.sub(cx).div(float(4.1).min(cw.mul(0.94))).add(0.5).clamp(0.01, 0.99).add(k.mod(4)).div(4), float(1).sub(floor(k.div(4)).add(1).div(8)).add(m.y.sub(3.08).div(0.94).clamp(0.02, 0.98).div(8))), b = texture(boards, at as unknown as N2).rgb; col = mix(col, b.mul(0.7), inB) as unknown as N3; em = em.add(b.mul(inB).mul(U.night).mul(step(r1, 0.86)).mul(1.5)) as unknown as N3; }
+  }
+  return trackLit({ color: col, rough, emissive: em }, {}, { soak: 0.35, snow: 0.8 });
+}
+
+class Walls { p: number[] = []; n: number[] = []; u: number[] = []; d: number[] = []; w: number[] = []; t: number[] = []; i: number[] = [];
+  add(a: number[], b: number[], y0: number, y1: number, c: [number, number, number], seed: number, li: number) { const W = Math.hypot(b[0] - a[0], b[1] - a[1]), H = y1 - y0, nx = -(b[1] - a[1]) / W, nz = (b[0] - a[0]) / W, k = this.p.length / 3; for (const [q, y, u, v] of [[a, y0, 0, 0], [b, y0, W, 0], [b, y1, W, H], [a, y1, 0, H]] as const) { this.p.push(q[0], y, q[1]); this.n.push(nx, 0, nz); this.u.push(u, v); this.d.push(W, H); this.w.push(...c, seed); this.t.push(li, 1); } this.i.push(k, k + 1, k + 2, k, k + 2, k + 3); }
+  geo() { const g = new THREE.BufferGeometry(), f = (a: number[], n: number) => new THREE.Float32BufferAttribute(a, n); g.setAttribute("position", f(this.p, 3)); g.setAttribute("normal", f(this.n, 3)); g.setAttribute("uv", f(this.u, 2)); g.setAttribute("dim", f(this.d, 2)); g.setAttribute("wall", f(this.w, 4)); g.setAttribute("track", f(this.t, 2)); g.setIndex(this.i); return g; }
+}
+export type House = { x: number; y: number; z: number; /** The front looks along this angle. */ yaw: number; w: number; d: number; floors: number; style: WallStyle; color: Paint; trim?: Paint; roof?: "flat" | "gable" | "hip"; roofColor?: Paint; shops?: boolean; balconies?: boolean; li?: number; sink?: number; clutter?: number };
+const LAUNDRY = ["#c8321a", "#e8e2d2", "#1f6f93", "#e0a92a", "#7a2a6a", "#2f7a4a"];
+
+/** Houses and blocks for one map, gathered into squares so only what is in view is drawn. */
+export class Town {
+  private squares = new Map<string, { walls: Partial<Record<WallStyle, Walls>>; kit: Kit }>(); private r = rng(409); count = 0;
+  constructor(private maps: Maps, private boards: THREE.Texture | null, private paint: THREE.Material, private o: { shade?: boolean; lights?: number; square?: number } = {}) {}
+  private square(x: number, z: number) { const S = this.o.square ?? 170, k = `${Math.floor(x / S)},${Math.floor(z / S)}`; let q = this.squares.get(k); if (!q) this.squares.set(k, (q = { walls: {}, kit: new Kit() })); return q; }
+  /** Extra parts in the same square as a spot, for props that belong to the town. */
+  kitAt(x: number, z: number) { return this.square(x, z).kit; }
+  house(h: House) {
+    const r = this.r, S = this.square(h.x, h.z), K = S.kit, c = rgb(h.color), seed = r(), li = h.li ?? 0, cs = Math.cos(h.yaw), sn = Math.sin(h.yaw), W = h.w / 2, D = h.d / 2, at = (x: number, z: number) => [h.x + x * cs + z * sn, h.z - x * sn + z * cs], corner = [at(-W, D), at(W, D), at(W, -D), at(-W, -D)], fh = BAY[h.style][1], y0 = h.y - (h.sink ?? 1.5), gf = h.shops ? BAY.shop[1] : 0, y1 = h.y + gf, top = y1 + h.floors * fh, trim = h.trim ?? "#8f897c"; this.count++;
+    const put = (s: WallStyle, i: number, a: number, b: number, k: number) => (S.walls[s] ??= new Walls()).add(corner[i], corner[(i + 1) % 4], a, b, c, k, li); for (let i = 0; i < 4; i++) { if (h.shops) put(i % 2 ? h.style : "shop", i, h.y, y1, seed + i * 0.01); if (h.floors) put(h.style, i, y1, top, seed); }
+    K.at(h.x, h.y, h.z, h.yaw, 1, li); K.box(0, -(h.sink ?? 1.5), 0, h.w + 0.16, (h.sink ?? 1.5) + 0.24, h.d + 0.16, "#6f6a62", { rough: 0.8 }); const Y = top - h.y;
+    if (h.shops) { K.box(0, gf - 0.12, 0, h.w + 0.5, 0.2, h.d + 0.5, trim); const bays = Math.max(1, Math.round(h.w / 4.4)), bw = h.w / bays; for (let i = 0; i < bays; i++) if (r() < 0.55) { const x = -W + (i + 0.5) * bw, a = LAUNDRY[Math.floor(r() * 6)], n = 6; for (let k = 0; k < n; k++) { const x0 = x - bw * 0.44 + (k / n) * bw * 0.88, x2 = x0 + (bw * 0.88) / n, q = k % 2 ? "#efe9da" : a; K.quad([x0, 2.55, D + 1.35], [x2, 2.55, D + 1.35], [x2, 3.05, D + 0.04], [x0, 3.05, D + 0.04], q, { rough: 0.9 }, true).quad([x0, 2.32, D + 1.35], [x2, 2.32, D + 1.35], [x2, 2.55, D + 1.35], [x0, 2.55, D + 1.35], q, { rough: 0.9 }, true); } } }
+    const flat = (h.roof ?? "flat") === "flat";
+    if (flat) { K.box(0, Y - 0.1, 0, h.w + 0.34, 0.24, h.d + 0.34, trim); for (const [x, z, w, d] of [[0, D - 0.08, h.w, 0.16], [0, -D + 0.08, h.w, 0.16], [W - 0.08, 0, 0.16, h.d], [-W + 0.08, 0, 0.16, h.d]]) K.box(x, Y + 0.1, z, w, 0.85, d, h.color); }
+    else K.roof(0, Y, 0, h.w, Math.min(h.d, h.w) * (h.style === "stone" || h.style === "wood" ? 0.42 : 0.32), h.d, h.roofColor ?? "#8a3a1e", h.roof === "hip" ? 0.55 : 0, 0.55, { rough: 0.75 }, h.color);
+    // What people add to a house over the years: water tanks, a stair hut, dishes, washing
+    const k = h.clutter ?? 1; if (flat && k > 0) { if (r() < 0.8 * k) for (let i = 0; i < 1 + r() * 2; i++) { const x = (r() - 0.5) * (h.w - 2.4), z = (r() - 0.5) * (h.d - 2.4), b = r() < 0.6 ? "#17181a" : "#2f6f9a"; K.box(x, Y + 0.1, z, 1.3, 0.7, 1.3, "#8a857a").turn(x, Y + 0.8, z, [[0.55, 0], [0.58, 0.2], [0.55, 0.5], [0.58, 0.8], [0.55, 1.05], [0.22, 1.28], [0.2, 1.4], [0.001, 1.42]], b, 10, { rough: 0.45 }); }
+      if (r() < 0.6 * k) K.box(-W + 1.7, Y + 0.1, -D + 1.8, 2.6, 2.4, 2.8, h.color).box(-W + 1.7, Y + 2.5, -D + 1.8, 3.0, 0.16, 3.2, trim); if (r() < 0.5 * k) { const x = W - 1.2; K.bar([x, Y + 0.9, D - 0.5], [x, Y + 1.9, D - 0.5], 0.03, "#9a9a9a").turn(x, Y + 1.75, D - 0.45, [[0.001, 0], [0.22, 0.04], [0.38, 0.14]], "#d0d0cc", 10, { rough: 0.4 }); }
+      if (r() < 0.5 * k && h.w > 6) { const z = D - 0.9 - r(), n = 5 + Math.floor(r() * 4); K.bar([-W + 0.6, Y + 2.0, z], [W - 0.6, Y + 2.0, z], 0.012, "#cfcfca", 3).bar([-W + 0.6, Y, z], [-W + 0.6, Y + 2.0, z], 0.03, "#8a8a8a", 4).bar([W - 0.6, Y, z], [W - 0.6, Y + 2.0, z], 0.03, "#8a8a8a", 4); for (let i = 0; i < n; i++) { const x = -W + 1.1 + ((h.w - 2.2) * i) / n, a = 0.35 + r() * 0.35, l = 0.6 + r() * 0.6; K.quad([x, Y + 2.0 - l, z], [x + a, Y + 2.0 - l, z + 0.05], [x + a, Y + 2.0, z], [x, Y + 2.0, z], LAUNDRY[Math.floor(r() * 6)], { rough: 0.95 }, true); } } }
+    if (h.balconies) { const bw = BAY[h.style][0], n = Math.max(1, Math.floor(h.w / bw + 0.35)), w = h.w / n, rail = r() < 0.5, tint = r() < 0.5 ? h.color : trim; for (let fl = h.shops ? 0 : 1; fl < h.floors; fl++) for (let i = 0; i < n; i++) { if (r() < 0.24) continue; const x = -W + (i + 0.5) * w, y = gf + fl * fh; K.box(x, y - 0.02, D + 0.55, w * 0.88, 0.14, 1.1, trim, {}, 1, true); if (rail) { for (let b = 0; b <= 8; b++) K.bar([x - w * 0.43 + (b / 8) * w * 0.86, y + 0.12, D + 1.06], [x - w * 0.43 + (b / 8) * w * 0.86, y + 1.0, D + 1.06], 0.016, "#2a2c30", 3); K.bar([x - w * 0.44, y + 1.02, D + 1.06], [x + w * 0.44, y + 1.02, D + 1.06], 0.03, "#2a2c30", 4); for (const e of [-1, 1]) K.bar([x + e * w * 0.43, y + 1.02, D + 1.06], [x + e * w * 0.43, y + 1.02, D], 0.03, "#2a2c30", 4); } else { K.box(x, y + 0.12, D + 1.04, w * 0.88, 0.82, 0.1, tint); for (const e of [-1, 1]) K.box(x + e * w * 0.41, y + 0.12, D + 0.55, 0.1, 0.82, 1.0, tint); } if (r() < 0.32) for (let p = 0; p < 3; p++) { const px = x - w * 0.25 + p * w * 0.25; K.cyl(px, y + 0.12, D + 0.82, 0.12, 0.16, 0.24, "#9a4a28", 6).turn(px, y + 0.34, D + 0.82, [[0.05, 0], [0.24, 0.14], [0.2, 0.36], [0.001, 0.5]], "#3f6a2a", 6, { rough: 0.9 }); } if (r() < 0.22) K.quad([x - 0.5, y + 0.35, D + 1.12], [x + 0.4, y + 0.35, D + 1.12], [x + 0.4, y + 1.06, D + 1.09], [x - 0.5, y + 1.06, D + 1.09], LAUNDRY[Math.floor(r() * 6)], { rough: 0.95 }, true); } }
+    if (h.style !== "glass" && k > 0) for (let fl = 0; fl < h.floors; fl++) if (r() < 0.5 * k) { const e = r() < 0.5 ? 1 : -1, z = (r() - 0.5) * h.d * 0.7, y = gf + fl * fh + 1.9; K.box(e * (W + 0.22), y, z, 0.4, 0.55, 0.85, "#b9b7ae", { rough: 0.55 }).cyl(e * (W + 0.43), y + 0.27, z, 0.001, 0.001, 0.01, "#333", 3); }
+    if (h.style === "glass") { for (let i = 0; i <= Math.round(h.w / 5.1); i++) K.box(-W + (i * h.w) / Math.round(h.w / 5.1), gf, D + 0.07, 0.16, Y - gf, 0.22, "#6a7078", { rough: 0.35, metal: 0.6 }); K.box(0, Y + 0.9, 0, h.w * 0.5, 2.6, h.d * 0.5, "#5a5f66"); }
+    return { top, r };
+  }
+  build() {
+    const g = new THREE.Group(), mats: Partial<Record<WallStyle, THREE.Material>> = {}, shade = !!this.o.shade;
+    for (const q of this.squares.values()) { for (const [s, w] of Object.entries(q.walls) as [WallStyle, Walls][]) { const m = new THREE.Mesh(w.geo(), (mats[s] ??= wallMaterial(s, this.maps, this.boards, this.o.lights ?? 0.5))); m.castShadow = shade; m.receiveShadow = true; m.layers.enable(STILL); m.matrixAutoUpdate = false; g.add(m); } if (q.kit.size) g.add(q.kit.mesh(this.paint, shade)); }
+    return g;
+  }
+}

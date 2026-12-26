@@ -134,7 +134,7 @@ def mesh(f, lo, hi, h, faces=None, mirror=False, project=2):
         d, g = field(f, v); v -= np.clip(d, -h, h)[:, None] * g
     if mirror:
         # one half was meshed slightly past the centre; pull the seam flat and copy it across
-        v[:, 0] = np.where(np.abs(v[:, 0]) < 1.4 * h, 0, v[:, 0]); keep = (v[t][:, :, 0] >= 0).all(1); t = t[keep]
+        v[:, 0] = np.where(v[:, 0] < 1.4 * h, 0, v[:, 0]); a = v[t]; keep = (np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1) > 1e-10) & (a[:, :, 0] > 0).any(1); t = t[keep]
         nrm = field(f, v)[1]; nrm[np.abs(v[:, 0]) < 1e-9, 0] = 0
         m = v * [-1, 1, 1]; mn = nrm * [-1, 1, 1]; t = np.vstack([t, t[:, ::-1] + len(v)]); v = np.vstack([v, m]); nrm = np.vstack([nrm, mn])
     else: nrm = field(f, v)[1]

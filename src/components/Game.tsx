@@ -1,11 +1,12 @@
 "use client";
 import dynamic from "next/dynamic";
-import type { Outline } from "@/game/ui/outline";
+import type { Outlines } from "@/game/ui/outline";
 import Hud from "./Hud";
 import Loader from "./Loader";
 import Panels from "./Panels";
+import Start from "./Start";
 
 const Stage = dynamic(() => import("./Stage"), { ssr: false });
-export default function Game({ map }: { map: Outline }) {
-  return (<><Stage /><Hud map={map} /><Panels /><Loader map={map} /></>);
+export default function Game({ maps }: { maps: Outlines }) {
+  return (<><Stage /><Hud maps={maps} /><Start maps={maps} /><Panels /><Loader maps={maps} /></>);
 }

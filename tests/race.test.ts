@@ -15,7 +15,7 @@ function keysRider(reaction: number, care = 0.62, boost = false) {
     return q.length > late ? q.shift()! : { ...idle(), throttle: 1 };
   };
 }
-function run(reaction: number, care?: number, boost = false) { const r = new Race(track, 5), ride = keysRider(reaction, care, boost); r.start(); let t = 0, swaps = 0, last = r.me.place; while (r.riders.some((q) => q.done === null) && t < 400) { r.step(ride(r.me.bike)); r.events.length = 0; t += DT; if (r.me.place !== last) { swaps++; last = r.me.place; } } return { r, swaps }; }
+function run(reaction: number, care?: number, boost = false) { const r = new Race(track, { slot: 5 }), ride = keysRider(reaction, care, boost); r.start(); let t = 0, swaps = 0, last = r.me.place; while (r.riders.some((q) => q.done === null) && t < 400) { r.step(ride(r.me.bike)); r.events.length = 0; t += DT; if (r.me.place !== last) { swaps++; last = r.me.place; } } return { r, swaps }; }
 
 describe("machine", () => {
   it("is as quick as a superbike", () => {

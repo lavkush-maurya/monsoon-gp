@@ -1,0 +1,11 @@
+{
+  // Put your rooms and posters online:  npx wrangler@latest deploy --config rooms/wrangler.jsonc
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "monsoon-gp-rooms",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RaceRoom" }, { "name": "WALL", "class_name": "PosterWall" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RaceRoom"] }, { "tag": "v2", "new_sqlite_classes": ["PosterWall"] }],
+  // The addresses that may use your rooms and posters, separated by commas, such as "https://monsoon-gp.vercel.app,http://localhost:3000"
+  "vars": { "SITES": "" }
+}

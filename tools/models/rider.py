@@ -71,10 +71,10 @@ def skin(v, only=None, sig=.020):
     pr = d.argmin(1); adj = np.array([[a == b or PAR[a] == b or PAR[b] == a for b in BONES] for a in BONES]); d = np.where(adj[pr], d, 9); w = np.exp(-(d - d.min(1, keepdims=True)) / sig); i = np.argsort(-w, 1)[:, :4]; q = np.take_along_axis(w, i, 1); q[q < .02] = 0; q /= q.sum(1, keepdims=True); return i, q
 
 nodes = []
-def put(name, part, mat, paint, only=None, two=False):
+def put(name, part, mat, paint, only=None, two=False, uv=None):
     part = refine(part, paint, .009)
     if two: c = part.paint; part = part + Part(part.v * MX, part.n * MX, part.t[:, ::-1]); part.paint = np.vstack([c, c])
-    part.skin = skin(part.v, only); nodes.append(dict(name=name, part=part, material=mat)); print(f"{name:10s} {len(part.t):6d} tris {time.time()-T0:5.1f}s", flush=True)
+    part.uv = uv(part.v) if uv else np.zeros((len(part.v), 2)); part.skin = skin(part.v, only); nodes.append(dict(name=name, part=part, material=mat)); print(f"{name:10s} {len(part.t):6d} tris {time.time()-T0:5.1f}s", flush=True)
 no = -.06
 def unroll(v, a, b, c, la):
     """Offset of each point from the limb a-b-c, and how far along it lies."""
@@ -106,30 +106,40 @@ def loc(x, y, z): c, s = np.cos(TI), np.sin(TI); dy, dz = y - F(HC[1]), z - F(HC
 def shell(x, y, z):
     x, y, z = loc(x, y, z); ax = np.abs(x); d = ellipsoid(x, y, z, (0, .012, -.012), (.124, .134, .158)); d = smin(d, ellipsoid(x, y, z, (0, -.062, .062), (.094, .062, .104)), .040); d = smin(d, ellipsoid(x, y, z, (0, -.050, -.055), (.106, .078, .100)), .04)
     sp = np.maximum(bar(ax, y, z, (0, .080, -.120), (0, .052, -.232), .060, .0085, .006, .72), -9); d = smin(d, sp, .030); d = smin(d, capsule(ax, y, z, (.040, .140, .030), (.044, .112, -.110), .0085, .006), .012)
-    d = smax(d, -.112 - y, .012); return smax(d, -np.maximum(np.abs(y + .070) - .010, np.maximum(ax - .032, .13 - z)), .004)
+    d = smax(d, -.112 - y, .012); return smax(d, -np.maximum(np.abs(y + .070) - .010, np.maximum(ax - .032, .152 - z)), .004)
 VS = Sil([(.182, .052), (.120, .068), (.030, .064), (-.028, .040), (-.030, .004), (.020, -.024), (.120, -.032), (.185, -.020)])
 def visor(x, y, z): lx, ly, lz = loc(x, y, z); return smax(shell(x, y, z) - .0022, np.maximum(VS(lz, ly), .02 - lz * 1.0 - .045), .002)
-def helmet(x, y, z): lx, ly, lz = loc(x, y, z); return smax(shell(x, y, z), -np.maximum(VS(lz, ly) - .0012, -(shell(x, y, z) + .006)), .0015)
+def helmet(x, y, z):
+    """The shell, the step the visor sits in, and a hollow behind it with room for a face."""
+    lx, ly, lz = loc(x, y, z); s = shell(x, y, z); v = VS(lz, ly); d = smax(s, -np.maximum(v - .0012, -(s + .006)), .0015)
+    room = np.maximum(np.maximum(s + .020, -.052 - lz), np.maximum(-.085 - ly, ly - .105)); eye = np.maximum(v + .007, -(s + .030)); return smax(d, -np.minimum(room, eye), .003)
 def P_lid(v):
-    lx, ly, lz = loc(*v.T); ax = np.abs(lx); sw = ly - (.030 + .35 * (lz + .02)) - .02 * np.sin(lz * 22)
-    return np.minimum(.021 - np.abs(sw), ax - .030), -.062 - ly, np.minimum(.0105 - ax, ly - .05), no
+    lx, ly, lz = loc(*v.T); ax = np.abs(lx); sw = ly - (.030 + .35 * (lz + .02)) - .02 * np.sin(lz * 22); inside = -shell(*v.T) - .0042
+    return np.minimum(np.minimum(.021 - np.abs(sw), ax - .030), -inside), np.maximum(-.062 - ly, inside), np.minimum(np.minimum(.0105 - ax, ly - .05), -inside), no
+# ---- the face behind the visor: the same head the spectators have, so any painted face fits it
+from people import head as HEAD
+UPY = 1.5998
+def face(x, y, z): lx, ly, lz = loc(x, y, z); return smax(HEAD(lx, ly + UPY, lz), np.maximum(-.030 - lz, np.maximum(-.080 - ly, ly - .098)), .003)
+def face_uv(v): lx, ly, lz = loc(*v.T); a = np.arctan2(lx, lz + .02); return np.stack([.5 + np.clip(a / (np.pi / 2), -1.04, 1.04) * .46, np.clip((ly + UPY - 1.49) / .25, .02, .98)], 1)
 put("helmet", mesh(helmet, (-.01, 1.19, -.04), (.14, 1.51, .43), .0030 * Q, 8000, True), "lid", P_lid, ["head"])
 put("visor", mesh(visor, (-.01, 1.26, .15), (.135, 1.43, .43), .0026 * Q, 1500, True), "visor", lambda v: (no,) * 4, ["head"])
+if LOD > .08 or LOD >= 1: put("face", mesh(face, (-.01, 1.24, .19), (.10, 1.45, .37), .0024 * Q, 5000, True), "face", lambda v: (no,) * 4, ["head"], uv=face_uv)
+CLEAR = LOD > .08   # near enough to look through the visor: it stays a piece of its own
 
 if __name__ == "__main__":
     bake_ao([n["part"] for n in nodes], rays=80 if Q == 1 else 24, dist=.35)
     M = {}
     for n in nodes:
         p, m = n["part"], n["material"]
-        if m in M: a = M[m]; r = a + p; r.ao = np.r_[a.ao, p.ao]; r.paint = np.vstack([a.paint, p.paint]); r.skin = tuple(np.vstack([a.skin[i], p.skin[i]]) for i in (0, 1)); M[m] = r
+        if m in M: a = M[m]; r = a + p; r.uv = np.vstack([a.uv, p.uv]); r.ao = np.r_[a.ao, p.ao]; r.paint = np.vstack([a.paint, p.paint]); r.skin = tuple(np.vstack([a.skin[i], p.skin[i]]) for i in (0, 1)); M[m] = r
         else: M[m] = p
     if LOD < 1:   # one material for the whole figure: red tells it leather, helmet or visor
-        A = None
+        A = None; glass = M.pop("visor") if CLEAR else None
         for m, p in M.items():
-            p.rgba = np.tile([dict(leather=0, lid=.5, visor=1)[m], 0, 0, 1], (len(p.v), 1))
+            p.rgba = np.tile([dict(leather=0, face=.25, lid=.5, visor=1)[m], 0, 0, 1], (len(p.v), 1))
             if A is None: A = p
-            else: r = A + p; r.ao = np.r_[A.ao, p.ao]; r.paint = np.vstack([A.paint, p.paint]); r.rgba = np.vstack([A.rgba, p.rgba]); r.skin = tuple(np.vstack([A.skin[i], p.skin[i]]) for i in (0, 1)); A = r
-        M = {"kit": A}
-    rig = dict(bones=BONES, parent=[PAR[b] and BONES.index(PAR[b]) for b in BONES], head={b: SEG[b][0].round(5).tolist() if b != "pelvis" else J["pelvis"].tolist() for b in BONES}, SH=SH.tolist(), EL=EL.tolist(), WR=WR.tolist(), HA=HA.tolist(), HI=HI.tolist(), KN=KN.tolist(), AN=AN.tolist(), pelvis=J["pelvis"].tolist(), neck=J["neck"].tolist())
+            else: r = A + p; r.uv = np.vstack([A.uv, p.uv]); r.ao = np.r_[A.ao, p.ao]; r.paint = np.vstack([A.paint, p.paint]); r.rgba = np.vstack([A.rgba, p.rgba]); r.skin = tuple(np.vstack([A.skin[i], p.skin[i]]) for i in (0, 1)); A = r
+        M = {"kit": A, **({"visor": glass} if CLEAR else {})}
+    rig = dict(bones=BONES, parent=[PAR[b] and BONES.index(PAR[b]) for b in BONES], head={b: SEG[b][0].round(5).tolist() if b != "pelvis" else J["pelvis"].tolist() for b in BONES}, SH=SH.tolist(), EL=EL.tolist(), WR=WR.tolist(), HA=HA.tolist(), HI=HI.tolist(), KN=KN.tolist(), AN=AN.tolist(), pelvis=J["pelvis"].tolist(), neck=J["neck"].tolist(), hinge=(HC + [0, .020, -.012]).tolist())
     out = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else "public/models/rider.glb"
     write_glb(out, [dict(name="rider_" + m, part=p, material=m) for m, p in M.items()], rig); import os; print("tris", sum(len(p.t) for p in M.values()), "MB", round(os.path.getsize(out) / 1e6, 2), round(time.time() - T0, 1), "s")

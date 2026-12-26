@@ -1,9 +1,10 @@
 import * as THREE from "three/webgpu";
-import { place, sampleAt, within, wrap, ZONES, type Track } from "../sim/track";
+import type { Zones } from "../maps";
+import { place, sampleAt, within, wrap, type Track } from "../sim/track";
 
 /** How much open sky a point at s can see: 1 outside, close to 0 in the middle of the tunnel. */
 export function skyAt(t: Track, s: number) {
-  const [a, b] = ZONES.tunnel; s = wrap(t, s); if (s < a || s > b) return 1; return Math.max(0.025, Math.exp(-Math.min(s - a, b - s) / 8));
+  if (!t.zones.tunnel) return 1; const [a, b] = t.zones.tunnel; s = wrap(t, s); if (s < a || s > b) return 1; return Math.max(0.025, Math.exp(-Math.min(s - a, b - s) / 8));
 }
 export const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
@@ -59,4 +60,4 @@ export function chunks(t: Track, size: number, make: (g: Geo, a: number, b: numb
   for (let i = 0; i < n; i++) { const g = new Geo(t); make(g, s0 + ((s1 - s0) * i) / n, s0 + ((s1 - s0) * (i + 1)) / n); if (g.i.length) out.push(g.mesh(m, o)); }
   return out;
 }
-export const inZone = (t: Track, s: number, z: keyof typeof ZONES, pad = 0) => within(t, s, ZONES[z], pad);
+export const inZone = (t: Track, s: number, z: keyof Zones, pad = 0) => { const q = t.zones[z]; return q ? within(t, s, q, pad) : false; };

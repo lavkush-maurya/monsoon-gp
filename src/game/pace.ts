@@ -33,6 +33,9 @@ export class Pace {
   private frames = 0; private late = 0; private quick = 1e9; private rest = 0; private calm = 0; private patience = 10; private raised = 1e9; private drops = 0; private was = 0;
   constructor(private cost: Cost, private apply: (scale: number) => void = () => {}, private easy = 1) {}
 
+  /** Another map costs something else to draw: start planning from the new figures. */
+  learn(cost: Cost) { this.cost = cost; this.patience = 10; this.raised = 1e9; if (this.known) this.adopt(this.beat); }
+
   /** Call after a pause or a hidden tab, so the gap isn't taken for a slow frame. */
   restart() { this.last = -1; this.frames = this.late = 0; this.quick = 1e9; }
 
